@@ -1,0 +1,39 @@
+# Test, build and redeploy on the homelab after every push to main.
+# Runs on the homelab Gitea runner (label "homelab"), which has access to the host Docker.
+# Deployment config lives in the stacks repo: /srv/homelab/stacks/control/docker-compose.yml
+name: Build and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: homelab
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Backend tests
+        # Tests run inside a Docker build stage (job paths are not visible to the host Docker).
+        run: docker build --target test -t homelab-control:test .
+
+      - name: Build image
+        run: docker build -t homelab-control:latest .
+
+      - name: Deploy
+        run: docker compose -f /srv/homelab/stacks/control/docker-compose.yml up -d --no-deps app
+
+      - name: Health check
+        run: |
+          for i in $(seq 1 30); do
+            state=$(docker inspect -f '{{.State.Health.Status}}' control-app-1 2>/dev/null || true)
+            echo "attempt $i: $state"
+            [ "$state" = "healthy" ] && exit 0
+            sleep 3
+          done
+          docker compose -f /srv/homelab/stacks/control/docker-compose.yml logs --tail 50 app
+          exit 1
+
+      - name: Clean up old images
+        run: docker image rm homelab-control:test || true; docker image prune -f

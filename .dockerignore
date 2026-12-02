@@ -1,0 +1,6 @@
+.git
+**/node_modules
+frontend/build
+frontend/.svelte-kit
+**/__pycache__
+**/.pytest_cache
